@@ -42,7 +42,8 @@ static SDL_AudioDeviceID adev;
 static bool warp, show_help, running = true;
 static uint32_t osd_until;
 static char exe_dir[PATH_MAX];
-static SDL_GameController *pad;
+static SDL_GameController *pads[2];  /* (with --multiport: left, right port) */
+#define pad pads[0]
 static bool dirty[7];           /* settings changed via hotkeys: scale, volume, sound, keyboard, artifact_phase, remap, debug */
 
 static void trim(char *s)
@@ -99,6 +100,7 @@ static void apply_setting(mc10_config *cfg, const char *k, const char *v)
     else if (!strcmp(k, "artifact")) cfg->no_artifact = !atoi(v);
     else if (!strcmp(k, "artifact_phase")) cfg->artifact_phase = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "remap")) cfg->no_remap = !atoi(v);
+    else if (!strcmp(k, "multiport")) cfg->multiport = atoi(v);
     else if (!strcmp(k, "debug")) cfg->debug_on = atoi(v);
     else if (!strcmp(k, "debug_port")) cfg->debug_port = (uint16_t)strtoul(v, NULL, 16);
     else if (!strcmp(k, "debug_log")) snprintf(S.debug_log, sizeof S.debug_log, "%s", v);
@@ -496,24 +498,46 @@ static void handle_fkey(SDL_Keycode k, SDL_Keymod mod)
     }
 }
 
+/* A controller's state: up, left, right, down, fire (A or B). */
+static void pad_state(SDL_GameController *g, bool st[5])
+{
+    const int deadzone = 12000;
+    int ax = SDL_GameControllerGetAxis(g, SDL_CONTROLLER_AXIS_LEFTX);
+    int ay = SDL_GameControllerGetAxis(g, SDL_CONTROLLER_AXIS_LEFTY);
+    st[0] = ay < -deadzone || SDL_GameControllerGetButton(g, SDL_CONTROLLER_BUTTON_DPAD_UP);
+    st[1] = ax < -deadzone || SDL_GameControllerGetButton(g, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+    st[2] = ax >  deadzone || SDL_GameControllerGetButton(g, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+    st[3] = ay >  deadzone || SDL_GameControllerGetButton(g, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+    st[4] = SDL_GameControllerGetButton(g, SDL_CONTROLLER_BUTTON_A) ||
+            SDL_GameControllerGetButton(g, SDL_CONTROLLER_BUTTON_B);
+}
+
+/* Controllers: with --multiport, the first is the Multiport's left port and
+ * a second its right (memory-mapped joysticks); otherwise the first presses
+ * W A S Z and SPACE, as a PiKey-10 does. */
 static void pad_update(void)
 {
+    if (M.cfg.multiport) {
+        for (int p = 0; p < 2; p++) {
+            bool st[5] = { 0 };
+            if (pads[p]) pad_state(pads[p], st);
+            M.mp_joy[p] = (uint8_t)(st[0] | st[3] << 1 | st[1] << 2 | st[2] << 3 | st[4] << 4);
+        }
+        return;
+    }
     if (!pad) return;
     static bool prev[5];
-    const int deadzone = 12000;
-    int ax = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX);
-    int ay = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
-    bool st[5] = {
-        ay < -deadzone || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_UP),
-        ax < -deadzone || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT),
-        ax >  deadzone || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT),
-        ay >  deadzone || SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN),
-        SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A) ||
-        SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B),
-    };
+    bool st[5];
+    pad_state(pad, st);
     static const int keys[5] = { K_W, K_A, K_S, K_Z, K_SPACE };
     for (int i = 0; i < 5; i++)
         if (st[i] != prev[i]) { mc10_set_key(&M, keys[i], st[i]); prev[i] = st[i]; }
+}
+
+static void pad_open(int index)
+{
+    for (int p = 0; p < 2; p++)
+        if (!pads[p]) { pads[p] = SDL_GameControllerOpen(index); return; }
 }
 
 static void handle_events(void)
@@ -530,7 +554,7 @@ static void handle_events(void)
             if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) mc10_release_all_keys(&M);
             break;
         case SDL_CONTROLLERDEVICEADDED:
-            if (!pad) pad = SDL_GameControllerOpen(e.cdevice.which);
+            pad_open(e.cdevice.which);
             break;
         case SDL_KEYDOWN:
         case SDL_KEYUP: {
@@ -656,6 +680,9 @@ static void usage(const char *prog)
            "  --remap            MCX32-SD: enable the board's $4200-$43FF mapping of BASIC's\n"
            "                     old variable addresses, for old programs that POKE them.\n"
            "                     Default off: PEEK/POKE reach the graphics screen (Alt-M)\n"
+           "  --multiport        the Alice/Extension Multiport's joystick ports: controllers\n"
+           "                     read at $BF34 (first, left port) and $BF30 (second, right)\n"
+           "                     instead of pressing W A S Z SPACE (the PiKey-10's way)\n"
            "  --debug-port A[,F] for programmers: log every write to address A (hex; BE00\n"
            "                     is unmapped) with frame, beam line and cycle counts, to\n"
            "                     stdout or file F.  Alt-D toggles it (default address BE00)\n"
@@ -746,6 +773,7 @@ int main(int argc, char **argv)
         else if (ARG("--artifact-phase")) cfg.artifact_phase = atoi(v) ? 1 : 0;
         else if (!strcmp(a, "--no-remap")) cfg.no_remap = true;
         else if (!strcmp(a, "--remap")) cfg.no_remap = false;
+        else if (!strcmp(a, "--multiport")) cfg.multiport = true;
         else if (ARG("--debug-port")) {
             char *end;
             cfg.debug_on = true;
@@ -840,8 +868,8 @@ int main(int argc, char **argv)
     if (!adev) fprintf(stderr, "vmc10: no audio (%s)\n", SDL_GetError());
     else SDL_PauseAudioDevice(adev, 0);
 
-    for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
-        if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
+    for (int i = 0; i < SDL_NumJoysticks() && !pads[1]; i++)
+        if (SDL_IsGameController(i)) pad_open(i);
 
     /* let BASIC boot, then apply startup actions */
     for (int i = 0; i < 90; i++) mc10_run_frame(&M);
@@ -921,7 +949,8 @@ int main(int argc, char **argv)
 
     save_config();
     mc10_shutdown(&M);
-    if (pad) SDL_GameControllerClose(pad);
+    for (int p = 0; p < 2; p++)
+        if (pads[p]) SDL_GameControllerClose(pads[p]);
     if (adev) SDL_CloseAudioDevice(adev);
     SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);

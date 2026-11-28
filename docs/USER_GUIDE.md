@@ -266,8 +266,16 @@ The mode is saved in the settings file.
 
 Any SDL game controller is mapped onto the keys most MC-10 games use: the
 D-pad and left stick give W (up), A (left), S (right) and Z (down), and
-buttons A and B give SPACE.  Controllers can be connected while the
-emulator is running.
+buttons A and B give SPACE.  That is how a PiKey-10 presents a joystick.
+Controllers can be connected while the emulator is running.
+
+With `--multiport` (or `multiport=1` in the config file), controllers are
+the joysticks of the Alice/Extension Multiport instead: the first is its
+left port, read at `$BF34`, and a second its right port, at `$BF30`.  Each
+reads as a byte with bit 0 up, 1 down, 2 left, 3 right and 4 fire, set
+while pressed.  Only the joystick ports are emulated, not the Multiport's
+second expansion slot or its RAM.  Without `--multiport`, those addresses
+read as keyboard rows, as on a machine without the Multiport.
 
 ## 8. Sound
 

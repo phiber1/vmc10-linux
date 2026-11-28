@@ -14,7 +14,7 @@
  *   out:DIR         CSAVE output directory
  *   audio:FILE      dump raw s16le audio of following frames
  *   (see the source for the debugging commands: until:, until-illegal, bp:,
- *    mem:, sum:, poke:, csavem:, flash:, serial:, vdg:)
+ *    mem:, sum:, poke:, csavem:, flash:, serial:, vdg:, mpjoy:)
  */
 #include "../src/mc10.h"
 #include <stdio.h>
@@ -184,6 +184,12 @@ int main(int argc, char **argv)
             char file[1024]; unsigned ad = 0;
             if (sscanf(a + 5, "%1023[^,],%x", file, &ad) == 2 && !mc10_load_binary(&M, file, (uint16_t)ad))
                 printf("load: cannot read %s\n", file);
+        }
+        else if (!strncmp(a, "mpjoy:", 6)) {      /* mpjoy:PORT,HEX - Multiport joystick (0 left, 1 right) */
+            unsigned port = 0, v = 0;
+            sscanf(a + 6, "%u,%x", &port, &v);
+            M.cfg.multiport = true;
+            M.mp_joy[port & 1] = (uint8_t)v;
         }
         else if (!strncmp(a, "pc:", 3)) M.cpu.pc = (uint16_t)strtoul(a + 3, NULL, 16);  /* jump */
         else if (!strncmp(a, "poke:", 5)) {       /* poke:ADDR,HEXBYTES */

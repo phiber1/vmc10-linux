@@ -198,7 +198,7 @@ interrupt handler through `$4206`.
 | `$4000-$4FFF` | 4K RAM; video memory starts at `$4000` |
 | `$5000-$7FFF` | without the 16K pack: reads mirror the 4K RAM, writes are ignored |
 | `$5000-$8FFF` | Tandy 16K RAM pack (default `--ram 20`) |
-| `$BF00-$BFFF` | write: VDG/sound latch; read: keyboard rows |
+| `$BF00-$BFFF` | write: VDG/sound latch; read: keyboard rows (Multiport joysticks at `$BF30`, `$BF34`) |
 | `$C000-$DFFF` | ROM mirror |
 | `$E000-$FFFF` | 8K MicroColor BASIC ROM |
 | everything else | unconnected, reads `$FF` |
@@ -243,7 +243,10 @@ and the "walking 1s through the DDR" trick used by some programs work.
 ### `$BF00-$BFFF`
 
 **Read:** keyboard rows 0-5 for the selected columns, active low (bits 6-7
-read 1).
+read 1).  With the Alice/Extension Multiport (`--multiport`), `$BF34` and
+`$BF30` instead read its left and right joystick ports: bit 0 up, 1 down,
+2 left, 3 right, 4 fire, set while pressed (the port numbers from the
+community's documentation of the device; bits 5-7 read 0 here).
 
 **Write:** the VDG mode and sound latch:
 

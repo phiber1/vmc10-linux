@@ -58,6 +58,11 @@ check "20K RAM with 16K expansion (MEM)" "$out" " 19526"
 out=$($H $ROM ram:4 frames:100 'type:PRINT MEM\n' until-typed frames:60 screen)
 check "4K RAM (MEM)" "$out" " 3142"
 
+# the Alice/Extension Multiport's joysticks: memory-mapped at $BF34 (left
+# port) and $BF30 (right), bits set while pressed (21 = up, left, fire)
+out=$($H $ROM frames:100 mpjoy:0,15 mpjoy:1,0A 'type:PRINT PEEK(48948);PEEK(48944)\n' until-typed frames:60 screen)
+check "Multiport joysticks read at \$BF34 and \$BF30" "$out" " 21  10"
+
 out=$($H $ROM frames:100 typefile:tests/fixtures/TESTPROG.BAS until-typed frames:30 'type:RUN\n' until-typed frames:120 screen)
 check "Quicktype a BASIC listing and RUN it" "$out" "SUM OK"
 check "READ/DATA after Quicktype" "$out" "DATA OK 42"

@@ -11,6 +11,7 @@
  *   $5000-$8FFF  Tandy 16K RAM expansion (optional)
  *   (the MCX-128 expansion replaces most of this map: see mcx128.c)
  *   $BF00-$BFFF  write: VDG mode / sound latch, read: keyboard rows
+ *                (with the Multiport: $BF34 / $BF30 read its two joysticks)
  *   $C000-$FFFF  8K BASIC ROM (mirrored at $C000)
  *
  * $BFFF write bits: 7 sound, 6 CSS, 5 A/G, 4 GM0, 3 GM1, 2 GM2 (+INT/EXT)
@@ -51,6 +52,10 @@ uint8_t mc10_base_read(mc10 *m, uint16_t a)
         return UNCONNECTED;
     }
     if (a >= 0xBF00 && a < 0xC000) {
+        if (m->cfg.multiport) {             /* the Multiport's joystick ports */
+            if (a == 0xBF34) return m->mp_joy[0];
+            if (a == 0xBF30) return m->mp_joy[1];
+        }
         m->kbd_read_frame = m->frame_count;
         return (uint8_t)(~keyboard_rows(m, false));
     }

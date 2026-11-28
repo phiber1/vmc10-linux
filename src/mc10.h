@@ -147,6 +147,8 @@ typedef struct {
     int      artifact_phase;    /* 0: pair 10 = orange, 01 = blue; 1: swapped */
     bool     no_remap;          /* MCX32-SD: keep the $4200-$43FF variable mapping off
                                    (the frontend's default; --remap enables it) */
+    bool     multiport;         /* Alice/Extension Multiport: joysticks read at $BF34
+                                   (left port) and $BF30 (right port) */
     bool     debug_on;          /* log writes to debug_port (for timing code) */
     uint16_t debug_port;
 } mc10_config;
@@ -178,6 +180,9 @@ typedef struct mc10 {
     uint16_t vram_mask;         /* VDG address mask: $0FFF (4K) or $1FFF (8K) */
     uint8_t  keys[8];           /* per column: bit r set = key at row r down */
     uint8_t  joy_keys[8];       /* joystick/typing overlay, ORed into keys */
+    uint8_t  mp_joy[2];         /* Multiport joysticks: [0] left ($BF34), [1] right
+                                   ($BF30); bit 0 up, 1 down, 2 left, 3 right,
+                                   4 fire, set while pressed */
 
     /* video */
     uint32_t fb[FB_H][FB_W];
