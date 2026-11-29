@@ -616,7 +616,7 @@ static void tv_sample(mc10 *m, double s)
     }
     if (++m->aud_sub >= TV_OVER) {
         m->aud_sub = 0;
-        audio_out(m, u * 1.6);                  /* (about the old loudness) */
+        audio_out(m, u * 1.08);                 /* (the old loudness: SOUND 100's RMS) */
     }
 }
 

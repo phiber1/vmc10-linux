@@ -386,8 +386,8 @@ real one:
    150K);
 2. the TV's 75 us de-emphasis: a one-pole low-pass at 2122 Hz;
 3. the sound channel: a 4th-order Butterworth low-pass at 15 kHz;
-4. every 4th sample kept (44.1 kHz), scaled by volume x 12000 (x 1.6, to
-   keep about the old loudness), clipped to 16 bits.
+4. every 4th sample kept (44.1 kHz), scaled by volume x 12000 (x 1.08, to
+   match the classic filter's loudness), clipped to 16 bits.
 
 The varactor's curve isn't modelled: a two-level signal through it stays
 two-level.  `--audio classic` (config `audio=classic`) is the earlier
