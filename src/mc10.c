@@ -457,12 +457,24 @@ static void render_line(mc10 *m, int line)
     for (int x = 0; x < FB_BORDER_X; x++) row[x] = row[FB_W - 1 - x] = border;
     uint32_t *px = row + FB_BORDER_X;
 
+    /* The 6847 makes its own addresses with a running counter: each row is
+     * shown for as many scanlines as the mode repeats it, then the counter
+     * moves on by the row's bytes.  So a mode changed in mid-picture goes on
+     * from where the counter has got to (a program can split the screen
+     * between modes).  How the real chip treats a change part-way through
+     * a row's repeats isn't documented: here the scanlines already shown
+     * count towards the new mode's repeats. */
+    if (y == 0) { m->vdg_addr = 0; m->vdg_rep = 0; }
+
     if (!ag) {
-        int crow = y / 12, gl = y % 12;
+        unsigned crowbase = m->vdg_addr;
+        int gl = m->vdg_rep;
+        if (gl >= 12) gl = 11;
+        if (++m->vdg_rep >= 12) { m->vdg_rep = 0; m->vdg_addr += 32; }
         uint32_t fg = pal[css ? C_ORANGE : C_GREEN];
         uint32_t bg = pal[css ? C_DKORANGE : C_DKGREEN];
         for (int col = 0; col < 32; col++) {
-            uint8_t b = m->mem[0x4000 + crow * 32 + col];
+            uint8_t b = m->mem[0x4000 + ((crowbase + col) & m->vram_mask)];
             uint32_t *p = px + col * 8;
             if (b & 0x80) {
                 uint32_t on, off = pal[C_BLACK];
@@ -494,8 +506,8 @@ static void render_line(mc10 *m, int line)
     /* GM0 is bit 4, GM1 bit 3, GM2 bit 2 (GM2 doubles as INT/EXT) */
     int mode = ((vdg >> 4) & 1) | ((vdg >> 2) & 2) | (vdg & 4);
     int bpr = gmodes[mode].bpr, bpp = gmodes[mode].bpp;
-    int dl = y * gmodes[mode].rows / 192;
-    unsigned base = (unsigned)dl * bpr;
+    unsigned base = m->vdg_addr;
+    if (++m->vdg_rep >= 192 / gmodes[mode].rows) { m->vdg_rep = 0; m->vdg_addr += bpr; }
     int ppb = 8 / bpp;                       /* pixels per byte */
     int w = 256 / (bpr * ppb);               /* screen pixels per pixel */
     int x = 0;
