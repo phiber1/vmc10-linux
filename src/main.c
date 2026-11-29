@@ -101,6 +101,7 @@ static void apply_setting(mc10_config *cfg, const char *k, const char *v)
     else if (!strcmp(k, "artifact_phase")) cfg->artifact_phase = atoi(v) ? 1 : 0;
     else if (!strcmp(k, "remap")) cfg->no_remap = !atoi(v);
     else if (!strcmp(k, "multiport")) cfg->multiport = atoi(v);
+    else if (!strcmp(k, "audio")) cfg->audio_classic = !strcasecmp(v, "classic");
     else if (!strcmp(k, "debug")) cfg->debug_on = atoi(v);
     else if (!strcmp(k, "debug_port")) cfg->debug_port = (uint16_t)strtoul(v, NULL, 16);
     else if (!strcmp(k, "debug_log")) snprintf(S.debug_log, sizeof S.debug_log, "%s", v);
@@ -680,6 +681,9 @@ static void usage(const char *prog)
            "  --remap            MCX32-SD: enable the board's $4200-$43FF mapping of BASIC's\n"
            "                     old variable addresses, for old programs that POKE them.\n"
            "                     Default off: PEEK/POKE reach the graphics screen (Alt-M)\n"
+           "  --audio tv|classic sound as a real MC-10's through its RF modulator and a TV\n"
+           "                     (the default: 106 Hz coupling, 75 us de-emphasis, 15 kHz)\n"
+           "                     or the old simple filter\n"
            "  --multiport        the Alice/Extension Multiport's joystick ports: controllers\n"
            "                     read at $BF34 (first, left port) and $BF30 (second, right)\n"
            "                     instead of pressing W A S Z SPACE (the PiKey-10's way)\n"
@@ -774,6 +778,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--no-remap")) cfg.no_remap = true;
         else if (!strcmp(a, "--remap")) cfg.no_remap = false;
         else if (!strcmp(a, "--multiport")) cfg.multiport = true;
+        else if (ARG("--audio")) cfg.audio_classic = !strcasecmp(v, "classic");
         else if (ARG("--debug-port")) {
             char *end;
             cfg.debug_on = true;

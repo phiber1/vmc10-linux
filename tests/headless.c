@@ -254,6 +254,8 @@ int main(int argc, char **argv)
         else if (!strncmp(a, "ppm:", 4)) ppm(a + 4);
         else if (!strncmp(a, "prn:", 4)) snprintf(M.cfg.printer_path, sizeof M.cfg.printer_path, "%s", a + 4);
         else if (!strncmp(a, "out:", 4)) snprintf(M.cfg.tape_out_dir, sizeof M.cfg.tape_out_dir, "%s", a + 4);
+        else if (!strcmp(a, "audio:classic")) M.cfg.audio_classic = true;   /* the old filter */
+        else if (!strcmp(a, "audio:tv")) M.cfg.audio_classic = false;
         else if (!strncmp(a, "audio:", 6)) aud = fopen(a + 6, "wb");
         else if (!strcmp(a, "regs")) printf("VDG=%02X PC=%04X A=%02X B=%02X X=%04X SP=%04X CC=%02X illegal=%u last=%02X\n",
                 M.vdg, M.cpu.pc, M.cpu.a, M.cpu.b, M.cpu.x, M.cpu.sp, M.cpu.cc, M.cpu.illegal_count, M.cpu.last_illegal);

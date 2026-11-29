@@ -370,14 +370,29 @@ from VMC10.exe at file offset `0x2E404`.  `--chr` replaces it with any
 
 ## 8. Sound
 
-The speaker is latch bit 7.  `audio_run()` integrates the speaker level
-over exact CPU cycles into 44.1 kHz samples (about 20.29 cycles per
-sample), using fractional box filtering.  Each sample then passes through:
+The speaker is latch bit 7.  On a real MC-10 it has no speaker of its
+own: the latch output (U8 1Q) goes through C123 (0.01 uF) and R107 (100K)
+into the RF modulator, where it swings the varactor of the 4.5 MHz FM
+sound oscillator, and is heard through a TV: its FM detector, the
+standard 75 us de-emphasis, and a sound channel to about 15 kHz.
 
-1. a one-pole low-pass filter (coefficient 0.35), approximating the real
-   speaker's capacitor coupling and removing harsh aliasing;
-2. a DC-blocking high-pass filter (pole 0.995);
-3. scaling by volume x 12000, clipped to 16 bits.
+`audio_run()` integrates the speaker level over exact CPU cycles
+(fractional box filtering) into samples at 4 x 44.1 kHz, so that what a
+program puts above the audio band (fast 1-bit modulation, for one) isn't
+folded back into it.  The default path (`--audio tv`) then models the
+real one:
+
+1. the coupling network's high-pass, about 106 Hz (0.01 uF into some
+   150K);
+2. the TV's 75 us de-emphasis: a one-pole low-pass at 2122 Hz;
+3. the sound channel: a 4th-order Butterworth low-pass at 15 kHz;
+4. every 4th sample kept (44.1 kHz), scaled by volume x 12000 (x 1.6, to
+   keep about the old loudness), clipped to 16 bits.
+
+The varactor's curve isn't modelled: a two-level signal through it stays
+two-level.  `--audio classic` (config `audio=classic`) is the earlier
+filter: 44.1 kHz box sampling, a one-pole low-pass (coefficient 0.35) and a
+DC-blocking high-pass (pole 0.995).
 
 The ROM's SOUND loop toggles the speaker every 11 x (256 - pitch) + 21
 cycles, and the emulator reproduces the resulting frequencies exactly.

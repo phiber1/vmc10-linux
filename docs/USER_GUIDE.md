@@ -106,6 +106,7 @@ A file named on the command line is loaded according to its type:
 | `--sensible` | Start in "sensible" keyboard mode |
 | `--volume N` | 0-100 (default 50) |
 | `--nosound` | Start with sound off |
+| `--audio tv\|classic` | Sound through a modelled TV (default) or the earlier simple filter |
 | `--warp` | Start at maximum speed |
 | `--debug` | Start in the debugger |
 | `--config FILE` | Use a different settings file |
@@ -279,10 +280,13 @@ read as keyboard rows, as on a machine without the Multiport.
 
 ## 8. Sound
 
-The MC-10's speaker is a single bit (bit 7 of `$BFFF`).  The emulator
-samples it cycle-exactly at 44.1 kHz and applies a gentle low-pass filter,
-so high-pitched sounds don't get the harsh overtones the original VMC10
-was known for.  The SOUND command's pitch is exact: `SOUND 100,5` measures
+The MC-10's sound is a single bit (bit 7 of `$BFFF`), and a real MC-10
+plays it through a TV: the computer's RF modulator sends it on the TV's FM
+sound carrier.  The emulator samples the bit cycle-exactly and passes it
+through a model of that path: the modulator's coupling (a high-pass near
+106 Hz), the TV's standard de-emphasis (75 us) and its sound channel (to
+about 15 kHz).  `--audio classic` (or `audio=classic` in the config file)
+gives the earlier, simpler filter instead.  The SOUND command's pitch is exact: `SOUND 100,5` measures
 258 Hz, as the ROM's timing formula predicts.  F6 toggles sound.
 `--volume` sets the level.
 

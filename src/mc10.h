@@ -147,6 +147,8 @@ typedef struct {
     int      artifact_phase;    /* 0: pair 10 = orange, 01 = blue; 1: swapped */
     bool     no_remap;          /* MCX32-SD: keep the $4200-$43FF variable mapping off
                                    (the frontend's default; --remap enables it) */
+    bool     audio_classic;     /* sound: the old simple filter, not the modelled
+                                   path through the RF modulator and a TV */
     bool     multiport;         /* Alice/Extension Multiport: joysticks read at $BF34
                                    (left port) and $BF30 (right port) */
     bool     debug_on;          /* log writes to debug_port (for timing code) */
@@ -197,6 +199,8 @@ typedef struct mc10 {
     int16_t  audio[AUDIO_MAX_FRAME];
     int      audio_len;
     double   aud_acc, aud_left, aud_lp, aud_hp_in, aud_hp_out;
+    double   aud_tv[8];         /* the TV path's filter states */
+    int      aud_sub;           /* (its oversampling count) */
     int      speaker;
 
     /* cassette */

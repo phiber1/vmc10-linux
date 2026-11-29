@@ -24,6 +24,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <ctype.h>
 #include <sys/stat.h>
 
@@ -551,9 +552,79 @@ void mc10_render_line_for_test(mc10 *m, int line) { render_line(m, line); }
 
 /* ---------------- audio ---------------- */
 
+/* The sound's path on a real MC-10 (service manual schematic): the VDG
+ * latch's bit 7 (U8 1Q) through C123 (0.01 uF) and R107 (100K) to the RF
+ * modulator, where it swings the varactor of the 4.5 MHz FM sound
+ * oscillator; then the TV: FM detector, the standard 75 us de-emphasis and
+ * a sound channel to about 15 kHz.  Modelled (the default): the speaker
+ * bit averaged at 4x the output rate (so what lies above it doesn't fold
+ * back down), the coupling's high-pass (about 106 Hz: 0.01 uF into some
+ * 150K), the de-emphasis (a 2122 Hz low-pass), a 15 kHz 4th-order low-pass,
+ * then every 4th sample.  The varactor's curve is not modelled: a two-level
+ * signal through it stays two-level.  --audio classic: the old filter. */
+#define TV_OVER 4
+#define TV_HP   106.0
+#define TV_DE   2122.0
+#define TV_LP   15000.0
+
+static double tv_coef[2][5];    /* the 15 kHz low-pass: two biquads */
+static double tv_hp_a, tv_de_a;
+static int tv_ready;
+
+static void tv_init(void)
+{
+    double fs = (double)AUDIO_RATE * TV_OVER;
+    double K = tan(M_PI * TV_LP / fs);
+    for (int q = 0; q < 2; q++) {
+        double Q = 1 / (2 * cos(M_PI * (2 * q + 1) / 8));
+        double n = 1 / (1 + K / Q + K * K);
+        tv_coef[q][0] = K * K * n;
+        tv_coef[q][1] = 2 * tv_coef[q][0];
+        tv_coef[q][2] = tv_coef[q][0];
+        tv_coef[q][3] = 2 * (K * K - 1) * n;
+        tv_coef[q][4] = (1 - K / Q + K * K) * n;
+    }
+    tv_hp_a = exp(-2 * M_PI * TV_HP / fs);
+    tv_de_a = 1 - exp(-2 * M_PI * TV_DE / fs);
+    tv_ready = 1;
+}
+
+static void audio_out(mc10 *m, double v)
+{
+    v *= (m->cfg.sound ? m->cfg.volume : 0) / 100.0 * 12000.0;
+    if (v > 32767) v = 32767;
+    if (v < -32768) v = -32768;
+    if (m->audio_len < AUDIO_MAX_FRAME) m->audio[m->audio_len++] = (int16_t)v;
+}
+
+/* one sample (the speaker's mean over it) through the TV path */
+static void tv_sample(mc10 *m, double s)
+{
+    double *z = m->aud_tv;
+    double hp = s - z[0] + tv_hp_a * z[1];      /* the coupling */
+    z[0] = s;
+    z[1] = hp;
+    z[2] += tv_de_a * (hp - z[2]);              /* the de-emphasis */
+    double u = z[2];
+    for (int q = 0; q < 2; q++) {               /* the sound channel */
+        const double *b = tv_coef[q];
+        double *w = z + 3 + 2 * q;
+        double y = b[0] * u + w[0];
+        w[0] = b[1] * u - b[3] * y + w[1];
+        w[1] = b[2] * u - b[4] * y;
+        u = y;
+    }
+    if (++m->aud_sub >= TV_OVER) {
+        m->aud_sub = 0;
+        audio_out(m, u * 1.6);                  /* (about the old loudness) */
+    }
+}
+
 static void audio_run(mc10 *m, int cycles)
 {
-    const double cps = (double)MC10_CLOCK / AUDIO_RATE;
+    bool tv = !m->cfg.audio_classic;
+    if (tv && !tv_ready) tv_init();
+    const double cps = (double)MC10_CLOCK / AUDIO_RATE / (tv ? TV_OVER : 1);
     double level = m->speaker ? 1.0 : -1.0;
     if (m->aud_left <= 0) m->aud_left = cps;
     double rem = cycles;
@@ -566,15 +637,16 @@ static void audio_run(mc10 *m, int cycles)
             double s = m->aud_acc / cps;
             m->aud_acc = 0;
             m->aud_left += cps;
-            /* gentle low-pass (the real speaker is cap-coupled) + DC block */
+            if (tv) {
+                tv_sample(m, s);
+                continue;
+            }
+            /* classic: gentle low-pass + DC block */
             m->aud_lp += (s - m->aud_lp) * 0.35;
             double hp = m->aud_lp - m->aud_hp_in + 0.995 * m->aud_hp_out;
             m->aud_hp_in = m->aud_lp;
             m->aud_hp_out = hp;
-            double v = hp * (m->cfg.sound ? m->cfg.volume : 0) / 100.0 * 12000.0;
-            if (v > 32767) v = 32767;
-            if (v < -32768) v = -32768;
-            if (m->audio_len < AUDIO_MAX_FRAME) m->audio[m->audio_len++] = (int16_t)v;
+            audio_out(m, hp);
         }
     }
 }
