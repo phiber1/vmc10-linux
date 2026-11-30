@@ -98,6 +98,8 @@ int main(int argc, char **argv)
             run(atoi(a + 6));
             M.keys[K_BREAK % 8] &= (uint8_t)~(1 << (K_BREAK / 8));
         }
+        else if (!strcmp(a, "slowtype")) M.cfg.fast_typing = false;   /* from here on */
+        else if (!strcmp(a, "fasttype")) M.cfg.fast_typing = true;
         else if (!strncmp(a, "type:", 5)) {
             char buf[4096]; size_t k = 0;
             for (char *p = a + 5; *p && k < sizeof buf - 1; p++) {
