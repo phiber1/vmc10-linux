@@ -135,6 +135,26 @@ check "RG6/CSS=1 artifact colours: pairs 10 = orange (phase 0)" "$(artpx "$T/art
 check "RG6/CSS=1 artifact colours: pairs 10 = blue (phase 1)" "$(artpx "$T/art1.ppm" 0 130)$(artpx "$T/art1.ppm" 1 130)" "3078d83078d8"
 check "RG6/CSS=1 without artifacting: raw buff/black pixels" "$(artpx "$T/art2.ppm" 0 130)$(artpx "$T/art2.ppm" 1 130)" "f0f0f0101010"
 
+# A mode written during a scanline's picture tears it (the old mode's dots
+# to the left, the new mode's to the right).  A loop at $5000 (16K pack)
+# writes CG6 and text alternately, 15 cycles a round:
+#   SEI / LDAA #$2C / STAA $BFFF / LDAA #$00 / STAA $BFFF / BRA (to LDAA)
+# over $55s: yellow in CG6, a dark-green-on-green 'U' in text.  Some line
+# must show both.
+fill=$(python3 -c "print('55'*512)")
+$H $ROM ram:20 frames:100 poke:4000,"$fill" poke:5000,0F862CB7BFFF8600B7BFFF20F4 pc:5000 \
+   frames:3 "ppm:$T/tear.ppm" >/dev/null 2>&1
+torn=$(python3 -c "
+import sys
+d=open(sys.argv[1],'rb').read().split(b'\n',3)[3]
+n=0
+for y in range(16):
+    row=d[((24+y)*320+32)*3:((24+y)*320+288)*3]
+    px={row[i:i+3] for i in range(0,len(row),3)}
+    if b'\xf0\xf0\x70' in px and b'\x10\x60\x10' in px: n+=1
+print('torn' if n else 'whole')" "$T/tear.ppm" 2>/dev/null)
+check "VDG: a mode written mid-scanline tears the line" "$torn" "torn"
+
 # ---------------------------------------------------------------- MCX-128
 if [ -f $R/mcx128bas.rom ]; then
     MCX="mcx128:$R/mcx128bas.rom"

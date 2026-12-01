@@ -66,6 +66,8 @@ uint8_t mc10_base_read(mc10 *m, uint16_t a)
 
 static void audio_run(mc10 *m, int cycles);
 
+#define VDG_WRITE_LAG 3
+
 void mc10_base_write(mc10 *m, uint16_t a, uint8_t v)
 {
     if (a >= 0x4000 && a < m->int_ram_end) { m->mem[a] = v; return; }
@@ -77,6 +79,16 @@ void mc10_base_write(mc10 *m, uint16_t a, uint8_t v)
         return;
     }
     if (a >= 0xBF00 && a < 0xC000) {
+        /* The scanline being drawn shows the change from the write's point
+         * on (see render_line): the beam position is the writing
+         * instruction's start; its write is its last cycle, VDG_WRITE_LAG
+         * later for the usual STAA / STAB extended or indexed. */
+        if (m->vdg_nev < 8) {
+            int c = m->line_cycle + VDG_WRITE_LAG;
+            m->vdg_ev[m->vdg_nev].c = (uint8_t)(c < 255 ? c : 255);
+            m->vdg_ev[m->vdg_nev].v = v;
+            m->vdg_nev++;
+        }
         m->vdg = v;
         m->speaker = v >> 7;
         return;
@@ -309,6 +321,8 @@ void mc10_reset(mc10 *m, bool hard)
         /* power-up pattern: zeros show as a screen full of inverse '@' */
         memset(m->mem, 0, sizeof m->mem);
         m->vdg = 0;
+        m->vdg_line = 0;
+        m->vdg_nev = 0;
         m->typeq_len = m->typeq_pos = 0;
     }
     if (m->cfg.expansion == EXP_MCX128) mcx128_reset(m, hard);
@@ -441,37 +455,33 @@ static const struct { uint8_t bpr, rows, bpp; } gmodes[8] = {
     { 32, 192, 1 },   /* RG6 256x192 2 colour */
 };
 
-static void render_line(mc10 *m, int line)
+/* The 6847's horizontal timing, in CPU cycles of the 57 in a scanline: the
+ * 256 dots of the picture take 32 (8 dots a cycle) from the line's start;
+ * the right border, the blanking and the left border the other 25.  A
+ * mode written during the picture changes the rest of that scanline (the
+ * line tears: the old mode's dots to the left, the new mode's to the
+ * right, from the same row); one written in the blanking shows from the
+ * next scanline.  So a program changing modes in mid-picture must write
+ * in the blanking to keep its lines whole, as on the real machine. */
+#define VDG_ACTIVE_CYCLES 32
+
+static uint32_t border_colour(mc10 *m, uint8_t vdg)
 {
-    if (line >= FB_H) return;
-    uint32_t *row = m->fb[line];
     const uint32_t *pal = m->cfg.palette;
-    uint8_t vdg = m->vdg;
+    return (vdg & 0x20) ? pal[(vdg & 0x40) ? C_BUFF : C_GREEN] : pal[C_BLACK];
+}
+
+/* draw_mode: the 256 dots of a scanline in mode vdg, the row counter at
+ * addr, rep scanlines of the row already shown */
+static void draw_mode(mc10 *m, uint32_t *px, uint8_t vdg, unsigned addr, int rep)
+{
+    const uint32_t *pal = m->cfg.palette;
     bool css = vdg & 0x40, ag = vdg & 0x20, intext = vdg & 0x04;  /* GM2 = INT/EXT */
-    uint32_t border = ag ? pal[css ? C_BUFF : C_GREEN] : pal[C_BLACK];
-
-    int y = line - FB_BORDER_Y;
-    if (y < 0 || y >= 192) {
-        for (int x = 0; x < FB_W; x++) row[x] = border;
-        return;
-    }
-    for (int x = 0; x < FB_BORDER_X; x++) row[x] = row[FB_W - 1 - x] = border;
-    uint32_t *px = row + FB_BORDER_X;
-
-    /* The 6847 makes its own addresses with a running counter: each row is
-     * shown for as many scanlines as the mode repeats it, then the counter
-     * moves on by the row's bytes.  So a mode changed in mid-picture goes on
-     * from where the counter has got to (a program can split the screen
-     * between modes).  How the real chip treats a change part-way through
-     * a row's repeats isn't documented: here the scanlines already shown
-     * count towards the new mode's repeats. */
-    if (y == 0) { m->vdg_addr = 0; m->vdg_rep = 0; }
 
     if (!ag) {
-        unsigned crowbase = m->vdg_addr;
-        int gl = m->vdg_rep;
+        unsigned crowbase = addr;
+        int gl = rep;
         if (gl >= 12) gl = 11;
-        if (++m->vdg_rep >= 12) { m->vdg_rep = 0; m->vdg_addr += 32; }
         uint32_t fg = pal[css ? C_ORANGE : C_GREEN];
         uint32_t bg = pal[css ? C_DKORANGE : C_DKGREEN];
         for (int col = 0; col < 32; col++) {
@@ -507,8 +517,7 @@ static void render_line(mc10 *m, int line)
     /* GM0 is bit 4, GM1 bit 3, GM2 bit 2 (GM2 doubles as INT/EXT) */
     int mode = ((vdg >> 4) & 1) | ((vdg >> 2) & 2) | (vdg & 4);
     int bpr = gmodes[mode].bpr, bpp = gmodes[mode].bpp;
-    unsigned base = m->vdg_addr;
-    if (++m->vdg_rep >= 192 / gmodes[mode].rows) { m->vdg_rep = 0; m->vdg_addr += bpr; }
+    unsigned base = addr;
     int ppb = 8 / bpp;                       /* pixels per byte */
     int w = 256 / (bpr * ppb);               /* screen pixels per pixel */
     int x = 0;
@@ -546,6 +555,73 @@ static void render_line(mc10 *m, int line)
             for (int j = 0; j < w; j++) px[x++] = c;
         }
     }
+}
+
+/* the row counter on by a scanline shown in mode vdg */
+static void advance_row(mc10 *m, uint8_t vdg)
+{
+    if (!(vdg & 0x20)) {
+        if (++m->vdg_rep >= 12) { m->vdg_rep = 0; m->vdg_addr += 32; }
+        return;
+    }
+    int mode = ((vdg >> 4) & 1) | ((vdg >> 2) & 2) | (vdg & 4);
+    if (++m->vdg_rep >= 192 / gmodes[mode].rows) { m->vdg_rep = 0; m->vdg_addr += gmodes[mode].bpr; }
+}
+
+static void render_line(mc10 *m, int line)
+{
+    /* the line's modes: the one it began in, then each write in its
+     * picture part; writes after it begin the next line (a write past the
+     * line's end, by an instruction that straddled it, is the next line's) */
+    uint8_t start = m->vdg_line, end = start;
+    int nseg = 0;
+    struct { int x; uint8_t v; } seg[9];
+    seg[nseg].x = 0; seg[nseg].v = start; nseg++;
+    int carry = 0;
+    for (int i = 0; i < m->vdg_nev; i++) {
+        int c = m->vdg_ev[i].c;
+        uint8_t v = m->vdg_ev[i].v;
+        if (c >= MC10_LINE_CYCLES) { m->vdg_ev[carry].c = (uint8_t)(c - MC10_LINE_CYCLES); m->vdg_ev[carry].v = v; carry++; continue; }
+        if (c < VDG_ACTIVE_CYCLES) { seg[nseg].x = c * 8; seg[nseg].v = v; nseg++; }
+        end = v;
+    }
+    m->vdg_nev = (uint8_t)carry;
+    m->vdg_line = end;
+    uint8_t last = seg[nseg - 1].v;          /* (the mode at the picture's end) */
+
+    if (line >= FB_H) return;
+    uint32_t *row = m->fb[line];
+    int y = line - FB_BORDER_Y;
+    if (y < 0 || y >= 192) {
+        uint32_t b0 = border_colour(m, start), b1 = border_colour(m, last);
+        for (int x = 0; x < FB_W; x++) row[x] = x < FB_BORDER_X ? b0 : b1;
+        return;
+    }
+    uint32_t b0 = border_colour(m, start), b1 = border_colour(m, last);
+    for (int x = 0; x < FB_BORDER_X; x++) { row[x] = b0; row[FB_W - 1 - x] = b1; }
+    uint32_t *px = row + FB_BORDER_X;
+
+    /* The 6847 makes its own addresses with a running counter: each row is
+     * shown for as many scanlines as the mode repeats it, then the counter
+     * moves on by the row's bytes.  So a mode changed in mid-picture goes on
+     * from where the counter has got to (a program can split the screen
+     * between modes).  How the real chip treats a change part-way through
+     * a row's repeats isn't documented: here the scanlines already shown
+     * count towards the new mode's repeats.  A torn line moves the counter
+     * on as the mode it began in. */
+    if (y == 0) { m->vdg_addr = 0; m->vdg_rep = 0; }
+
+    if (nseg == 1) draw_mode(m, px, start, m->vdg_addr, m->vdg_rep);
+    else {
+        uint32_t tmp[256];
+        for (int s = 0; s < nseg; s++) {
+            int x0 = seg[s].x, x1 = s + 1 < nseg ? seg[s + 1].x : 256;
+            if (x1 <= x0) continue;
+            draw_mode(m, tmp, seg[s].v, m->vdg_addr, m->vdg_rep);
+            memcpy(px + x0, tmp + x0, (size_t)(x1 - x0) * sizeof *tmp);
+        }
+    }
+    advance_row(m, start);
 }
 
 void mc10_render_line_for_test(mc10 *m, int line) { render_line(m, line); }

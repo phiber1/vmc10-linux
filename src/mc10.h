@@ -181,6 +181,9 @@ typedef struct mc10 {
     uint16_t vdg_addr;          /* the 6847's address counter: the row being
                                    shown (from the top of the picture) */
     uint8_t  vdg_rep;           /* ... scanlines of that row shown so far */
+    uint8_t  vdg_line;          /* the VDG mode the current scanline began in */
+    uint8_t  vdg_nev;           /* VDG writes during the current scanline: */
+    struct { uint8_t c, v; } vdg_ev[8];   /* ... cycle in the line, value */
     uint16_t int_ram_end;       /* end of on-board RAM: $5000 or $6000 */
     uint16_t vram_mask;         /* VDG address mask: $0FFF (4K) or $1FFF (8K) */
     uint8_t  keys[8];           /* per column: bit r set = key at row r down */

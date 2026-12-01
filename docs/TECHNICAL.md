@@ -70,7 +70,15 @@ core.
 * **Mid-screen changes:** the VDG mode latch and video RAM are read when
   each line is rendered, so mode or colour-set changes part-way down the
   screen appear where they happen.  The original VMC10 didn't support
-  this.
+  this.  Within a line, the 256 dots of the picture take the line's first
+  32 CPU cycles (8 dots a cycle); the right border, blanking and left
+  border the other 25.  A mode written during the picture tears that line
+  (the old mode to the left of the write's dot, the new mode to the
+  right, from the same row of video RAM); one written during the blanking
+  shows from the next line.  A write is placed at the writing
+  instruction's start plus 3 cycles (the last cycle of a STAA extended or
+  indexed).  A torn line moves the 6847's row counter on as the mode it
+  began in.
 * **Pacing:** the frontend runs one frame, queues its audio (about 735
   samples at 44.1 kHz), and waits while more than about 50 ms of audio is
   queued.  Without audio it paces on `SDL_GetPerformanceCounter`.

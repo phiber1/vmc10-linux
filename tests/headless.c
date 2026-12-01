@@ -238,6 +238,8 @@ int main(int argc, char **argv)
             /* write a VDG mode and fill 6K of video RAM with a test pattern:
              * a frame, a diagonal, and a band marking the bottom third */
             M.vdg = (uint8_t)strtoul(a + 4, NULL, 16);
+            M.vdg_line = M.vdg;
+            M.vdg_nev = 0;
             for (int y = 0; y < 192; y++)
                 for (int xb = 0; xb < 32; xb++) {
                     uint8_t b = 0;
