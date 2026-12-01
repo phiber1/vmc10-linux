@@ -21,6 +21,8 @@ typedef struct {
     size_t   idx;         /* current half-wave */
     double   into;        /* cycles elapsed inside current half-wave */
     bool     loaded;
+    int      ftype;       /* the header block's file type: 0 BASIC, 1 data,
+                             2 machine code; -1 if no header was found */
     char     name[512];
 } tape_in;
 
@@ -50,6 +52,9 @@ bool   tape_out_finished(tape_out *t, uint64_t now);
 void   tape_out_clear(tape_out *t);
 /* extract tape filename from the header block of a C10 image */
 bool   tape_header_name(const uint8_t *buf, size_t len, char *name, size_t namelen);
+/* the file type in the header block of a cassette byte stream (0 BASIC,
+ * 1 data, 2 machine code), or -1 */
+int    tape_header_type(const uint8_t *buf, size_t len);
 
 /* write a byte image as an 8-bit mono WAV file (C10 -> WAV) */
 bool   tape_bytes_to_wav(const uint8_t *buf, size_t len, const char *path);

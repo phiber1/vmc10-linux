@@ -117,6 +117,8 @@ static bool load_wav(tape_in *t, const uint8_t *d, size_t len, char *err, size_t
     return true;
 }
 
+static bool halves_to_bytes(const tape_in *tp, uint8_t **out, size_t *outlen);
+
 bool tape_in_load(tape_in *t, const char *path, char *err, size_t errlen)
 {
     size_t len;
@@ -124,11 +126,19 @@ bool tape_in_load(tape_in *t, const char *path, char *err, size_t errlen)
     if (!d) { snprintf(err, errlen, "cannot read %s", path); return false; }
 
     tape_in_free(t);
+    t->ftype = -1;
     bool ok;
     const char *ext = strrchr(path, '.');
     if ((ext && !strcasecmp(ext, ".wav")) || (len >= 4 && !memcmp(d, "RIFF", 4))) {
         ok = load_wav(t, d, len, err, errlen);
+        uint8_t *bytes;                 /* (its type, from the decoded bytes) */
+        size_t n;
+        if (ok && halves_to_bytes(t, &bytes, &n)) {
+            t->ftype = tape_header_type(bytes, n);
+            free(bytes);
+        }
     } else {
+        t->ftype = tape_header_type(d, len);
         /* C10 / CAS / K7: raw byte stream as it appears on tape. */
         push_half(t, 2000);
         /* Make sure there's a usable leader in front of the first block. */
@@ -237,6 +247,16 @@ void tape_out_clear(tape_out *t)
     t->active = false;
 }
 
+/* The header block: leader, $3C, block type 0, length, then the file name
+ * (8 bytes) and the file type. */
+int tape_header_type(const uint8_t *b, size_t len)
+{
+    for (size_t i = 0; i + 12 < len; i++)
+        if (b[i] == 0x55 && b[i + 1] == 0x3C && b[i + 2] == 0x00 && b[i + 3] >= 9)
+            return b[i + 12] <= 2 ? b[i + 12] : -1;
+    return -1;
+}
+
 bool tape_header_name(const uint8_t *b, size_t len, char *name, size_t nl)
 {
     for (size_t i = 0; i + 12 < len; i++) {
@@ -311,12 +331,10 @@ bool tape_c10_to_wav(const char *c10path, const char *wavpath)
  * Each bit is one full cycle: short (2400 Hz) = 1, long (1200 Hz) = 0.
  * Byte alignment is found per segment (segments are separated by
  * silence) by looking for a $55 leader followed by the $3C sync byte. */
-bool tape_wav_to_bytes(const char *path, uint8_t **out, size_t *outlen)
+/* the byte stream in a tape's half-waves (malloc'd) */
+static bool halves_to_bytes(const tape_in *tp, uint8_t **out, size_t *outlen)
 {
-    tape_in t;
-    char err[128];
-    memset(&t, 0, sizeof t);
-    if (!tape_in_load(&t, path, err, sizeof err)) return false;
+    const tape_in t = *tp;
     const double thr = (HALF_0 + HALF_1) / 2.0;     /* half-wave threshold */
 
     uint8_t *res = NULL;
@@ -355,9 +373,19 @@ bool tape_wav_to_bytes(const char *path, uint8_t **out, size_t *outlen)
         }
     }
     free(bits);
-    tape_in_free(&t);
     if (!rn) { free(res); return false; }
     *out = res;
     *outlen = rn;
     return true;
+}
+
+bool tape_wav_to_bytes(const char *path, uint8_t **out, size_t *outlen)
+{
+    tape_in t;
+    char err[128];
+    memset(&t, 0, sizeof t);
+    if (!tape_in_load(&t, path, err, sizeof err)) return false;
+    bool ok = halves_to_bytes(&t, out, outlen);
+    tape_in_free(&t);
+    return ok;
 }

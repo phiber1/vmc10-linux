@@ -75,10 +75,12 @@ out=$($H $ROM frames:100 'type:CLOAD\n' until-typed "tape:$T/PROG.C10" until-tap
       'type:LIST 1000\nRUN\n' until-typed frames:120 screen)
 check "CLOAD of the CSAVEd image (LIST)" "$out" '1000 PRINT "LAST LINE"'
 check "CSAVE -> CLOAD -> RUN round trip" "$out" "VMC10 SELF TEST"
+check "a tape's header read: BASIC (for the CLOAD hint)" "$out" "tape type: 0"
 
 out=$($H $ROM frames:100 'type:CLOAD\n' until-typed "tape:$T/PROG.WAV" until-tape frames:30 \
       'type:LIST 1000\n' until-typed frames:60 screen)
 check "C10 -> WAV conversion and CLOAD from WAV" "$out" '1000 PRINT "LAST LINE"'
+check "a WAV tape's header read: BASIC" "$out" "tape type: 0"
 
 $H $ROM frames:100 "prn:$T/lp.txt" 'type:10 REM LISTED\nLLIST\nLPRINT "SUM";2+2\n' until-typed frames:300 >/dev/null
 check "LLIST to the printer file" "$(cat "$T/lp.txt" 2>/dev/null)" "10 REM LISTED"
@@ -93,6 +95,7 @@ check "debug port logs writes with cycle timing (STAA)" "$out" "dt=4 val=\$00"
 out=$($H $ROM frames:100 'type:CLOADM\n' until-typed "tape:$T/TIMER.C10" until-tape frames:30 \
       'type:EXEC\n' until-typed frames:30 mem:4000,1 frames:60 mem:4000,1)
 a=$(printf '%s\n' "$out" | grep '^mem' | sed -n 1p); b=$(printf '%s\n' "$out" | grep '^mem' | sed -n 2p)
+check "a tape's header read: machine code (for the CLOADM hint)" "$out" "tape type: 2"
 check "CLOADM + EXEC machine code, 6803 timer interrupt advancing" \
       "$( [ -n "$a" ] && [ -n "$b" ] && [ "$a" != "$b" ] && echo ok)" "ok"
 

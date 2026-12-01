@@ -115,6 +115,7 @@ int main(int argc, char **argv)
         else if (!strncmp(a, "tape:", 5)) {
             char err[256];
             if (!tape_in_load(&M.tin, a + 5, err, sizeof err)) printf("tape error: %s\n", err);
+            else printf("tape type: %d\n", M.tin.ftype);
         }
         else if (!strcmp(a, "until-tape")) {
             int f = 0;

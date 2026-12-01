@@ -339,8 +339,12 @@ static bool pick_file(const char *title, const char *filter_name, const char *pa
 static void insert_tape(const char *path)
 {
     char err[256];
-    if (tape_in_load(&M.tin, path, err, sizeof err))
-        mc10_status(&M, "TAPE %s - TYPE CLOAD", M.tin.name);
+    if (tape_in_load(&M.tin, path, err, sizeof err)) {
+        /* what the tape holds, from its header block's file type */
+        static const char *how[] = { "TYPE CLOAD", "DATA FILE (INPUT #-1)", "TYPE CLOADM" };
+        mc10_status(&M, "TAPE %s - %s", M.tin.name,
+                    M.tin.ftype >= 0 ? how[M.tin.ftype] : "CLOAD OR CLOADM");
+    }
     else
         mc10_status(&M, "TAPE ERROR: %s", err);
 }
