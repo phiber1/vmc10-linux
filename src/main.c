@@ -268,6 +268,27 @@ static const char *help_lines[] = {
     NULL
 };
 
+/* the audio device: opened, or (audio_reset) closed and opened again.  A
+ * stall (the window hidden and its drawing held back by the desktop, the
+ * debugger) or a run of underruns lets the sound server grow its own
+ * buffer, unseen by SDL's queue: the sound then lags the picture (seen: a
+ * full second after minutes behind other windows).  Opening the device
+ * afresh brings its buffer back to normal. */
+static void audio_open(void)
+{
+    SDL_AudioSpec want = { .freq = AUDIO_RATE, .format = AUDIO_S16SYS, .channels = 1, .samples = 512 }, have;
+    adev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    if (!adev) fprintf(stderr, "vmc10: no audio (%s)\n", SDL_GetError());
+    else SDL_PauseAudioDevice(adev, 0);
+}
+
+static void audio_reset(void)
+{
+    if (adev) SDL_CloseAudioDevice(adev);
+    adev = 0;
+    audio_open();
+}
+
 static void present(void)
 {
     static uint32_t buf[FB_H][FB_W];
@@ -872,10 +893,7 @@ int main(int argc, char **argv)
     if (S.fullscreen) SDL_ShowCursor(SDL_DISABLE);
     SDL_StartTextInput();
 
-    SDL_AudioSpec want = { .freq = AUDIO_RATE, .format = AUDIO_S16SYS, .channels = 1, .samples = 512 }, have;
-    adev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    if (!adev) fprintf(stderr, "vmc10: no audio (%s)\n", SDL_GetError());
-    else SDL_PauseAudioDevice(adev, 0);
+    audio_open();
 
     for (int i = 0; i < SDL_NumJoysticks() && !pads[1]; i++)
         if (SDL_IsGameController(i)) pad_open(i);
@@ -909,6 +927,8 @@ int main(int argc, char **argv)
     double next = (double)SDL_GetPerformanceCounter();
     char title[160] = "";
     uint32_t last_title = 0;
+    uint32_t last_ms = 0, starve_t = 0;     /* (the sound's health: see audio_reset) */
+    int starved = 0;
 
     while (running) {
         handle_events();
@@ -930,9 +950,20 @@ int main(int argc, char **argv)
         } else {
             mc10_run_frame(&M);
             if (adev && !M.break_hit) {
-                SDL_QueueAudio(adev, M.audio, (Uint32)M.audio_len * 2);
+                /* a stall, or the queue run dry again and again: the
+                 * sound server's buffer reset (see audio_reset) */
+                uint32_t now_ms = SDL_GetTicks();
+                if (now_ms - starve_t > 5000) { starve_t = now_ms; starved = 0; }
+                if (SDL_GetQueuedAudioSize(adev) == 0) starved++;
+                if ((last_ms && now_ms - last_ms > 150) || starved > 20) {
+                    audio_reset();
+                    starved = 0;
+                    starve_t = now_ms;
+                }
+                last_ms = now_ms;
+                if (adev) SDL_QueueAudio(adev, M.audio, (Uint32)M.audio_len * 2);
                 /* pace on the audio clock, keeping ~50 ms queued */
-                while ((int)SDL_GetQueuedAudioSize(adev) > target_queue) SDL_Delay(1);
+                while (adev && (int)SDL_GetQueuedAudioSize(adev) > target_queue) SDL_Delay(1);
             } else {
                 next += frame_ms * freq / 1000.0;
                 double now = (double)SDL_GetPerformanceCounter();
@@ -942,7 +973,9 @@ int main(int argc, char **argv)
         }
         if (M.break_hit) enter_debugger();
 
-        present();
+        /* (minimized: nothing drawn, so nothing waits on the desktop) */
+        if (!(SDL_GetWindowFlags(win) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN))) present();
+        else last_ms = 0;
 
         uint32_t t = SDL_GetTicks();
         if (t - last_title > 500) {
