@@ -165,6 +165,17 @@ int main(int argc, char **argv)
             printf("-> reached %04X after %ld steps  A=%02X B=%02X X=%04X SP=%04X\n",
                    M.cpu.pc, steps, M.cpu.a, M.cpu.b, M.cpu.x, M.cpu.sp);
         }
+        else if (!strncmp(a, "cprof:", 6)) {      /* cprof:N - run N frames, then print the CPU's
+                                                   * cycles by instruction address ("cprof ADDR CYCLES"
+                                                   * for each address that used any; interrupts' too) */
+            static uint32_t counts[65536];
+            memset(counts, 0, sizeof counts);
+            M.cycprof = counts;
+            run(atoi(a + 6));
+            M.cycprof = NULL;
+            for (unsigned ad = 0; ad < 65536; ad++)
+                if (counts[ad]) printf("cprof %04X %u\n", ad, counts[ad]);
+        }
         else if (!strncmp(a, "bp:", 3)) {         /* bp:ADDR - run frames until PC hits ADDR */
             unsigned ad = 0;
             sscanf(a + 3, "%x", &ad);

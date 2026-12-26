@@ -228,6 +228,7 @@ typedef struct mc10 {
     uint64_t kbd_read_frame;            /* last frame software read the key matrix */
 
     /* debugger hooks */
+    uint32_t *cycprof;           /* not NULL: CPU cycles counted by instruction address (headless cprof:) */
     uint16_t breakpoints[16];
     int      nbreak;
     bool     break_hit;

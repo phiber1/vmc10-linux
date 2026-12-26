@@ -773,7 +773,9 @@ void mc10_run_frame(mc10 *m)
             type_trap(m);
             n = (int)(c->cycles - before);
         } else {
+            uint16_t pc0 = c->pc;
             n = m6803_step(c);
+            if (m->cycprof) m->cycprof[pc0] += (uint32_t)n;   /* headless cprof: cycles by address */
         }
         audio_run(m, n);
         m->line_cycle += n;
