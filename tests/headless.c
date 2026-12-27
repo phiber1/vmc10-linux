@@ -93,6 +93,16 @@ int main(int argc, char **argv)
     for (int i = ai; i < argc; i++) {
         char *a = argv[i];
         if (!strncmp(a, "frames:", 7)) run(atoi(a + 7));
+        else if (!strncmp(a, "hold:", 5)) {       /* hold:C,N - hold key C down for N frames */
+            int key; bool sh, ct;
+            char ch = a[5];
+            int n = atoi(a + 7);
+            if (mc10_char_to_keys(ch, &key, &sh, &ct)) {
+                M.keys[key % 8] |= (uint8_t)(1 << (key / 8));
+                run(n);
+                M.keys[key % 8] &= (uint8_t)~(1 << (key / 8));
+            }
+        }
         else if (!strncmp(a, "break:", 6)) {      /* break:N - hold BREAK for N frames */
             M.keys[K_BREAK % 8] |= (uint8_t)(1 << (K_BREAK / 8));
             run(atoi(a + 6));
