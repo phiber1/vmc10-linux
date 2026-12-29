@@ -334,16 +334,54 @@ void mc10_reset(mc10 *m, bool hard)
 
 /* ---------------- keyboard ---------------- */
 
-void mc10_set_key(mc10 *m, int key, bool down)
+/* A key change from the host (keyboard, joystick mapping).  The host's
+ * events arrive in batches, one batch before each frame; when the host's
+ * loop stalls (the sound server or the desktop holding it up for 50-100
+ * ms), a quick tap's press and release arrive in the same batch, and set
+ * at once they would cancel before the CPU ever scanned the matrix: the
+ * key lost.  So the changes queue, and each frame applies them in order,
+ * a key's change no sooner than KEY_MIN_FRAMES after its last one (and
+ * those behind it wait, keeping the order: SHIFT before its letter).  In
+ * steady typing every change is applied at the next frame, as before. */
+#define KEY_MIN_FRAMES 2
+
+static void key_apply(mc10 *m, int key, bool down)
 {
-    if (key < 0 || key >= K_COUNT) return;
     int row = key / 8, col = key % 8;
     if (down) m->keys[col] |= (uint8_t)(1 << row);
     else      m->keys[col] &= (uint8_t)~(1 << row);
+    m->key_changed[key] = m->frame_count + 1;
+}
+
+static void keyq_run(mc10 *m)
+{
+    int i = 0;
+    while (i < m->keyq_n) {
+        int key = m->keyq[i].key;
+        if (m->key_changed[key] && m->frame_count + 1 - m->key_changed[key] < KEY_MIN_FRAMES) break;
+        key_apply(m, key, m->keyq[i].down);
+        i++;
+    }
+    memmove(m->keyq, m->keyq + i, (size_t)(m->keyq_n - i) * sizeof m->keyq[0]);
+    m->keyq_n -= i;
+}
+
+void mc10_set_key(mc10 *m, int key, bool down)
+{
+    if (key < 0 || key >= K_COUNT) return;
+    if (m->keyq_n == (int)(sizeof m->keyq / sizeof m->keyq[0])) {   /* (full: the oldest now) */
+        key_apply(m, m->keyq[0].key, m->keyq[0].down);
+        memmove(m->keyq, m->keyq + 1, (size_t)(m->keyq_n - 1) * sizeof m->keyq[0]);
+        m->keyq_n--;
+    }
+    m->keyq[m->keyq_n].key = (uint8_t)key;
+    m->keyq[m->keyq_n].down = down;
+    m->keyq_n++;
 }
 
 void mc10_release_all_keys(mc10 *m)
 {
+    m->keyq_n = 0;
     memset(m->keys, 0, sizeof m->keys);
     memset(m->joy_keys, 0, sizeof m->joy_keys);
 }
@@ -755,6 +793,7 @@ void mc10_run_frame(mc10 *m)
     m6803 *c = &m->cpu;
     m->audio_len = 0;
     m->stop_frame = false;
+    keyq_run(m);
     bool trap_ok = m->cfg.fast_typing;
 
     while (m->line < MC10_LINES) {

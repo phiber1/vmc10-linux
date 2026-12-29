@@ -190,6 +190,13 @@ typedef struct mc10 {
     uint16_t vram_mask;         /* VDG address mask: $0FFF (4K) or $1FFF (8K) */
     uint8_t  keys[8];           /* per column: bit r set = key at row r down */
     uint8_t  joy_keys[8];       /* joystick/typing overlay, ORed into keys */
+    /* key changes from the host, applied at the start of a frame in order,
+     * each no sooner than KEY_MIN_FRAMES after that key's last change (see
+     * mc10_set_key): a tap whose press and release arrive together still
+     * reaches the keyscan */
+    struct { uint8_t key; bool down; } keyq[64];
+    int      keyq_n;
+    uint64_t key_changed[K_COUNT];  /* the frame of each key's last change, plus one */
     uint8_t  mp_joy[2];         /* Multiport joysticks: [0] left ($BF34), [1] right
                                    ($BF30); bit 0 up, 1 down, 2 left, 3 right,
                                    4 fire, set while pressed */

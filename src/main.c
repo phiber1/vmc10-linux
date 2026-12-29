@@ -510,6 +510,7 @@ static void handle_fkey(SDL_Keycode k, SDL_Keymod mod)
         break;
     case SDLK_F5:
         S.sensible = !S.sensible;
+        if (S.sensible) SDL_StartTextInput(); else SDL_StopTextInput();
         dirty[3] = true;
         mc10_release_all_keys(&M);
         mc10_status(&M, "KEYBOARD: %s", S.sensible ? "SENSIBLE (TYPING)" : "EMULATED (GAMES)");
@@ -917,7 +918,11 @@ int main(int argc, char **argv)
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, FB_W, FB_H);
     if (S.fullscreen) SDL_ShowCursor(SDL_DISABLE);
-    SDL_StartTextInput();
+    /* text input (the input method: IBus, fcitx) only for sensible typing:
+     * with it on, SDL hands every key event to the input method and waits for
+     * its answer, and a slow one stalls the loop (seen: 45-100 ms, IBus);
+     * emulated keys need only the raw key events */
+    if (S.sensible) SDL_StartTextInput(); else SDL_StopTextInput();
 
     audio_open();
 

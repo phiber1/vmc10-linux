@@ -280,6 +280,13 @@ if [ -f $R/mcx128bas.rom ]; then
     check "Emcee: LLIST prints through the server" "$(cat "$ED/p.txt" 2>/dev/null)" '10 PRINT "KEPT"'
 fi
 
+# ---------------------------------------------------------------- keyboard
+# A fast typist's keys after a stalled frame: every press and release in
+# one batch, none of them seen by a frame in between.  Each must still
+# reach the keyscan, in order (a shifted key, a double letter, a space).
+out=$($H $ROM frames:100 'tap:?MEM HELLO' frames:60 screen)
+check "keyboard: taps arriving together (a stalled window) all reach BASIC" "$out" "?MEM HELLO"
+
 echo "----"
 echo "$pass passed, $fail failed, $skip skipped"
 [ "$fail" -eq 0 ]

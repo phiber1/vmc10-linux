@@ -249,12 +249,23 @@ matrix directly, and for anything that uses CONTROL or SHIFT combinations.
 So to type `"` press Shift-2, `+` is Shift-`;`, `*` is Shift-`-` (the
 `:` key), and so on, exactly as on the real keyboard.
 
+Key presses and releases are applied at the start of each emulated frame,
+in the order they arrived, and each key stays pressed for at least two
+frames.  A quick tap is never lost, even if the PC delivers its press and
+release together.  Emulated mode reads the raw keys, so the desktop's
+input method (IBus, fcitx) is not involved: it can't hold up the
+emulator.
+
 ### Sensible mode (F5)
 
 The **characters** you type on the PC are typed into the MC-10, whatever
 keys produce them on the MC-10.  `"`, `+`, `(` and so on just work, and
 lower case is turned into upper case.  Enter and Backspace work as
 expected.  Esc (BREAK) and the arrow keys still go straight to the matrix.
+
+This mode uses the desktop's text input, and with it the input method
+(IBus, fcitx).  A slow input method can delay typed characters, but never
+loses them.
 
 Typed characters are delivered through the ROM's keyboard routine, so this
 mode is for typing at BASIC or into programs that read the keyboard

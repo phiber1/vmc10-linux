@@ -5,6 +5,7 @@
  *   frames:N        run N frames
  *   break:N         run N frames with the BREAK key held
  *   type:TEXT       queue text for typing (\n = ENTER)
+ *   tap:TEXT        each key pressed and released at once, in one batch (a stalled host)
  *   tape:FILE       insert cassette image
  *   until-tape      run until tape is finished (max 3000 frames)
  *   screen          print the text screen
@@ -101,6 +102,18 @@ int main(int argc, char **argv)
                 M.keys[key % 8] |= (uint8_t)(1 << (key / 8));
                 run(n);
                 M.keys[key % 8] &= (uint8_t)~(1 << (key / 8));
+            }
+        }
+        else if (!strncmp(a, "tap:", 4)) {        /* tap:TEXT - each key pressed and let go at once,
+                                                   * as the window's events after a stall: no frame
+                                                   * between (mc10_set_key's queue spaces them) */
+            for (const char *p = a + 4; *p; p++) {
+                int key; bool sh, ct;
+                if (!mc10_char_to_keys(*p, &key, &sh, &ct)) continue;
+                if (sh) mc10_set_key(&M, K_SHIFT, true);
+                mc10_set_key(&M, key, true);
+                mc10_set_key(&M, key, false);
+                if (sh) mc10_set_key(&M, K_SHIFT, false);
             }
         }
         else if (!strncmp(a, "break:", 6)) {      /* break:N - hold BREAK for N frames */

@@ -53,6 +53,7 @@ build/headless ROM [ram:4|20] [mcx128:FILE] [mcx32sd:FILE] [slowtype] [8k] [sd:D
 | `frames:N` | Run N video frames (N/59.92 seconds of emulated time) |
 | `break:N` | Run N frames with the BREAK key held down (for programs that read it from the keyboard matrix) |
 | `type:TEXT` | Queue text for typing (`\n` = ENTER) |
+| `tap:TEXT` | Press and release each key of TEXT at once, all in one batch with no frame between them, as the window's key events arrive after a stall (the keyboard queue must still deliver every key, in order) |
 | `typefile:FILE` | Queue a file for typing (Quicktype) |
 | `until-typed` | Run until the typing queue is empty |
 | `tape:FILE` | Insert a cassette image |
