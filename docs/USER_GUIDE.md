@@ -461,7 +461,11 @@ flash holding the BIOS and MCX BASIC 3.1, and an SD card.
 The emulator runs from a working copy of the flash in
 `~/.local/share/vmc10/mcx32sd_flash.bin`, so `KILL MEM`, `WRITE MEM` and
 firmware updates persist across sessions without touching your original.
-`--mcx32sd-flash FILE` re-seeds the working copy.
+As on the real chip, a change is kept at once: the working copy is saved
+half a second after the flash was last written (and again on exit), so
+even a crash loses nothing that had time to settle.
+`--mcx32sd-flash FILE` re-seeds the working copy; if the copy had changed,
+it is kept as `mcx32sd_flash.bin.bak` first (with a warning).
 
 At power-on you see the MicroColor BASIC banner followed by
 `MCX BASIC 3.1`.  `PRINT MEM` gives 27618, as the MCX32-SD user guide says.

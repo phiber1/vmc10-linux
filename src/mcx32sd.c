@@ -88,6 +88,7 @@ static void flash_write(mc10 *m, uint32_t fa, uint8_t v)
     case 3:
         x->flash[fa] &= v;                         /* programming only clears bits */
         x->fl_dirty = true;
+        x->fl_idle = 0;
         x->fl_state = 0;
         break;
     case 4:
@@ -101,9 +102,11 @@ static void flash_write(mc10 *m, uint32_t fa, uint8_t v)
         if (v == 0x30) {                           /* sector erase (4K) */
             memset(x->flash + (fa & 0x1F000), 0xFF, 0x1000);
             x->fl_dirty = true;
+            x->fl_idle = 0;
         } else if (v == 0x10 && a == 0x5555) {     /* chip erase */
             memset(x->flash, 0xFF, sizeof x->flash);
             x->fl_dirty = true;
+            x->fl_idle = 0;
         }
         break;
     }
@@ -238,11 +241,27 @@ void mcx32sd_save_flash(mc10 *m)
 {
     mcx32sd *x = &m->mcx32;
     if (!x->fl_dirty || !x->flash_path[0]) return;
-    FILE *f = fopen(x->flash_path, "wb");
-    if (f) {
-        fwrite(x->flash, 1, sizeof x->flash, f);
-        fclose(f);
+    /* written to a temporary file, then renamed over the working copy: a
+     * crash mid-write never leaves a truncated image */
+    char tmp[sizeof x->flash_path + 8];
+    snprintf(tmp, sizeof tmp, "%s.tmp", x->flash_path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return;
+    bool ok = fwrite(x->flash, 1, sizeof x->flash, f) == sizeof x->flash;
+    ok = (fclose(f) == 0) && ok;
+    if (ok && rename(tmp, x->flash_path) == 0) {
         x->fl_dirty = false;
         if (sd_trace()) fprintf(stderr, "mcx32: flash saved to %s\n", x->flash_path);
+    } else {
+        remove(tmp);
     }
+}
+
+/* each frame: the flash saved half a second after it last changed (as real
+ * flash keeps a byte once it's programmed: a crash or a kill loses nothing
+ * that had time to settle) */
+void mcx32sd_frame(mc10 *m)
+{
+    mcx32sd *x = &m->mcx32;
+    if (x->fl_dirty && x->flash_path[0] && ++x->fl_idle >= 30) mcx32sd_save_flash(m);
 }

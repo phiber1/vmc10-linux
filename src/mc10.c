@@ -788,6 +788,7 @@ void mc10_run_frame(mc10 *m)
     }
     m->line = 0;
     m->frame_count++;
+    if (m->cfg.expansion == EXP_MCX32SD) mcx32sd_frame(m);
 
     /* Typing goes through the ROM keyscan hook when software calls it.
      * Otherwise (custom keyboard routines, boot menus, non-standard ROMs)

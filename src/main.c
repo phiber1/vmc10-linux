@@ -205,6 +205,21 @@ static bool file_exists(const char *p)
     return p && *p && stat(p, &st) == 0 && S_ISREG(st.st_mode);
 }
 
+/* two files the same, byte for byte */
+static bool same_file_contents(const char *a, const char *b)
+{
+    FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+    bool same = fa && fb;
+    while (same) {
+        int ca = fgetc(fa), cb = fgetc(fb);
+        if (ca != cb) same = false;
+        if (ca == EOF || cb == EOF) break;
+    }
+    if (fa) fclose(fa);
+    if (fb) fclose(fb);
+    return same;
+}
+
 static bool find_data_file(const char *name, char *out, size_t outlen)
 {
     const char *home = getenv("HOME");
@@ -656,6 +671,17 @@ static bool setup_mcx32sd(void)
     if (S.mcx32flash[0]) src = S.mcx32flash;                 /* explicit: always reseed */
     else if (!file_exists(work) && find_data_file("mcx32sd_flash.bin", seed, sizeof seed)) src = seed;
 
+    if (src && src == S.mcx32flash && file_exists(work) && !same_file_contents(src, work)) {
+        /* re-seeding replaces a working copy that has changed (KILL MEM,
+         * WRITE MEM, installed data): keep it, and say so */
+        char bak[PATH_MAX + 8];
+        snprintf(bak, sizeof bak, "%s.bak", work);
+        if (rename(work, bak) == 0)
+            fprintf(stderr, "vmc10: warning: --mcx32sd-flash re-seeds the flash working copy; its changed\n"
+                    "contents (KILL MEM / WRITE MEM) were kept as %s\n", bak);
+        else
+            fprintf(stderr, "vmc10: warning: --mcx32sd-flash replaces the changed flash working copy %s\n", work);
+    }
     if (src) {
         if (!mcx32sd_load_flash(&M, src)) {
             fprintf(stderr, "vmc10: cannot load MCX32-SD flash image %s (must be 128K)\n", src);

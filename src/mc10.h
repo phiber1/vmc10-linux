@@ -128,6 +128,7 @@ typedef struct {
     char     flash_path[1024];
     bool     fl_dirty, fl_id;
     bool     fl_arm;         /* $F1 written to $1D: the next flash-address write reaches the chip */
+    int      fl_idle;        /* frames since the flash last changed (saved once it settles) */
     int      fl_state;
     uint8_t  bank_c, bank_e, mode;
     bool     boot, remap;
@@ -259,6 +260,7 @@ void    mcx32sd_write(mc10 *m, uint16_t a, uint8_t v);
 void    mcx32sd_reset(mc10 *m, bool hard);
 bool    mcx32sd_load_flash(mc10 *m, const char *path);
 void    mcx32sd_save_flash(mc10 *m);
+void    mcx32sd_frame(mc10 *m);
 /* SD controller (sdcard.c) */
 uint8_t sd_status(mc10 *m);
 uint8_t sd_read(mc10 *m);
