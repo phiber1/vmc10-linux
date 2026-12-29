@@ -15,7 +15,10 @@
  *        so the CPU fetches its reset vector ($2B00) from the BIOS.
  *   $0F  mode register (BIOS writes $30 on an Alice 32/90, 0 on an MC-10;
  *        bit 4 selects the Alice 1 MHz serial timings)
- *   $1D  flash write enable (written before each flash command write)
+ *   $1D  flash write enable: $F1 arms one write pulse; the next write to a
+ *        flash address ($2000-$3FFF, $C000-$FFFF), mapped or not, uses it
+ *        up, and only an armed write reaches the chip (the Programmer's
+ *        Reference: MCXPGM); $0F's bit 1 (PGM) reads set while armed
  *   $1E  turn the $4200-$43FF -> $0200-$03FF remap off (sticky)
  *   $1F  turn the remap back on
  *        The range is the one the MCX32-SD user guide gives for PEEK@ /
@@ -130,7 +133,7 @@ uint8_t mcx32sd_read(mc10 *m, uint16_t a)
         case 0x05: return sd_read(m);
         case 0x06: return x->bank_c;
         case 0x07: return x->bank_e;
-        case 0x0F: return x->mode;
+        case 0x0F: return x->mode | (x->fl_arm ? 0x02 : 0);   /* PGM: armed */
         default:   return 0xFF;
         }
     }
@@ -152,6 +155,14 @@ uint8_t mcx32sd_read(mc10 *m, uint16_t a)
     return mc10_base_read(m, a);
 }
 
+/* a write to a flash address: was the pulse armed?  (Used up either way.) */
+static bool flash_armed(mcx32sd *x)
+{
+    bool armed = x->fl_arm;
+    x->fl_arm = false;
+    return armed;
+}
+
 void mcx32sd_write(mc10 *m, uint16_t a, uint8_t v)
 {
     mcx32sd *x = &m->mcx32;
@@ -162,7 +173,7 @@ void mcx32sd_write(mc10 *m, uint16_t a, uint8_t v)
         case 0x06: x->bank_c = v; break;
         case 0x07: x->bank_e = v; x->boot = false; break;
         case 0x0F: x->mode = v; break;
-        case 0x1D: break;                          /* flash write enable */
+        case 0x1D: if (v == 0xF1) x->fl_arm = true; break;     /* flash write enable: one pulse */
         case 0x1E: x->remap = false; if (sd_trace()) fprintf(stderr, "remap OFF at %04X\n", m->cpu.ppc); break;
         case 0x1F: x->remap = true; if (sd_trace()) fprintf(stderr, "remap ON  at %04X\n", m->cpu.ppc); break;
         }
@@ -170,7 +181,7 @@ void mcx32sd_write(mc10 *m, uint16_t a, uint8_t v)
     }
     if (a >= 0x80 && a < 0x100) { m->mem[a] = v; x->sram[a] = v; return; }
     if (a < 0x2000) { x->sram[a] = v; return; }
-    if (a < 0x4000) { flash_write(m, a - 0x2000, v); return; }
+    if (a < 0x4000) { if (flash_armed(x)) flash_write(m, a - 0x2000, v); return; }
     if (a < SRAM_TOP) {
         uint16_t r = remap(m, a);
         if (r != a) {
@@ -189,6 +200,7 @@ void mcx32sd_write(mc10 *m, uint16_t a, uint8_t v)
         return;
     }
     if (a < 0xC000) { mc10_base_write(m, a, v); return; }
+    if (!flash_armed(x)) return;                   /* (unarmed: the chip never sees it) */
     if (a < 0xE000) {
         if (x->bank_c) flash_write(m, (uint32_t)(x->bank_c & 15) * 0x2000 + (a - 0xC000), v);
         return;
@@ -205,6 +217,7 @@ void mcx32sd_reset(mc10 *m, bool hard)
     x->remap = false;
     x->fl_state = 0;
     x->fl_id = false;
+    x->fl_arm = false;
     if (hard) memset(x->sram, 0, sizeof x->sram);
     sd_reset(m);
 }

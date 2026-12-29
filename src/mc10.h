@@ -127,6 +127,7 @@ typedef struct {
     uint8_t  flash[0x20000];
     char     flash_path[1024];
     bool     fl_dirty, fl_id;
+    bool     fl_arm;         /* $F1 written to $1D: the next flash-address write reaches the chip */
     int      fl_state;
     uint8_t  bank_c, bank_e, mode;
     bool     boot, remap;
